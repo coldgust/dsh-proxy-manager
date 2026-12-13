@@ -242,5 +242,5 @@ test('the package entry forwards the Host inject list unchanged', async () => {
   const host = await import('../lib/index.js')
   assert.deepEqual(entry.inject, host.inject)
   assert.equal(typeof entry.apply, 'function')
-  assert.deepEqual(host.inject, ['connection', 'webServer'])
+  assert.deepEqual(host.inject, ['webServer'])
 })

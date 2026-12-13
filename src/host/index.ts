@@ -38,15 +38,13 @@ type RpcOutcome =
 interface WebRouteSpec {
   kind: 'prefix'
   path: string
-  handler: (request: IncomingMessage, response: ServerResponse) => void | Promise<void>
+  /** Admission the carrier applies before the handler runs; `required` is the default. */
+  auth?: 'required' | 'anonymous'
+  handler: (request: IncomingMessage, response: ServerResponse, peer?: unknown) => void | Promise<void>
 }
 
 /** The slice of the Cordis context this plugin uses. */
 interface HostContext {
-  connection: {
-    /** Host/Origin fence plus browser-cookie admission for one raw request. */
-    requestRejection(request: { headers: IncomingMessage['headers'] }): 401 | 403 | undefined
-  }
   webServer: { register(route: WebRouteSpec): () => void }
   tools: { register(definition: unknown): () => void }
   inject(deps: string[], callback: (scope: HostContext) => void): void
@@ -59,7 +57,7 @@ interface HostContext {
  * Services this plugin needs before it can serve the page. `webServer` is
  * required because a Connection RPC channel is mounted as a Web route.
  */
-export const inject = ['connection', 'webServer']
+export const inject = ['webServer']
 
 /** Read one object payload into a record without trusting its shape. */
 function payloadRecord(payload: unknown): Record<string, unknown> {
@@ -288,19 +286,15 @@ export function apply(ctx: HostContext): void {
     }
   }
 
-  // The page posts plain JSON to this prefix. `requestRejection` applies the
-  // carrier's Host/Origin fence and requires the browser's own session cookie,
-  // which is the same admission every Remote call goes through.
+  // The page posts plain JSON to this prefix. Declaring `auth: 'required'` makes
+  // the carrier apply its Host/Origin fence and the browser-session check before
+  // the handler runs — the same admission every Remote call goes through — and
+  // answer 401/403 itself when it denies the request.
   ctx.effect(() => ctx.webServer.register({
     kind: 'prefix',
     path: CHANNEL,
+    auth: 'required',
     handler: async (request, response) => {
-      const rejection = ctx.connection.requestRejection(request)
-      if (rejection !== undefined) {
-        response.writeHead(rejection)
-        response.end(rejection === 401 ? 'unauthorized' : 'forbidden')
-        return
-      }
       if (request.method !== 'POST') {
         response.writeHead(405, { allow: 'POST' })
         response.end()
